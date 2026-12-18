@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>ByteCity - Conectar WhatsApp</title>
+<style>
+  body { font-family: -apple-system, system-ui, sans-serif; max-width: 640px; margin: 40px auto; padding: 0 20px; color: #1c1e21; line-height: 1.5; }
+  h1 { font-size: 22px; }
+  button { background: #1877f2; color: #fff; border: 0; border-radius: 6px; padding: 12px 22px; font-size: 16px; font-weight: 600; cursor: pointer; }
+  button:disabled { background: #9cb4d8; cursor: default; }
+  #estado { margin-top: 24px; padding: 14px; border-radius: 6px; background: #f0f2f5; white-space: pre-wrap; font-family: ui-monospace, monospace; font-size: 13px; display: none; }
+  .ok { background: #e7f6ec !important; } .mal { background: #fdecea !important; }
+</style>
+</head>
+<body>
+<h1>ByteCity: conectar el WhatsApp de la tienda</h1>
+<p>Esto conecta el número de WhatsApp Business de la tienda con el asistente de ByteCity, sin dejar de usar la app en el celular.</p>
+<ol>
+  <li>Tocá el botón e iniciá sesión con Facebook.</li>
+  <li>Elegí el portfolio de ByteCity y la opción de conectar la cuenta existente de la app WhatsApp Business.</li>
+  <li>Cuando aparezca el código QR, escanealo desde el celular de la tienda (WhatsApp Business) y aceptá compartir el historial.</li>
+  <li>No cierres esta página hasta que abajo diga que terminó.</li>
+</ol>
+<button id="btn" disabled>Cargando…</button>
+<div id="estado"></div>
+
+<script>
+const ALTA = "https://mffzxzmqbwbbipwwhdpl.supabase.co/functions/v1/bot-instagram/whatsapp-alta";
+let sesion = {};
+const est = document.getElementById("estado");
+const btn = document.getElementById("btn");
+function mostrar(texto, clase) { est.style.display = "block"; est.className = clase || ""; est.textContent = texto; }
+
+window.addEventListener("message", (ev) => {
+  if (!ev.origin.endsWith("facebook.com")) return;
+  try {
+    const d = JSON.parse(ev.data);
+    if (d.type !== "WA_EMBEDDED_SIGNUP") return;
+    if (String(d.event).startsWith("FINISH")) {
+      sesion = { ...d.data, evento: d.event };
+    } else if (d.event === "CANCEL") {
+      mostrar("Se canceló en el paso: " + (d.data && (d.data.current_step || d.data.error_message) || "?"), "mal");
+    } else if (d.event === "ERROR") {
+      mostrar("Meta dio un error: " + JSON.stringify(d.data), "mal");
+    }
+  } catch (_) {}
+});
+
+async function enviar(code) {
+  for (let i = 0; i < 20 && !sesion.waba_id; i++) await new Promise((r) => setTimeout(r, 500));
+  mostrar("Terminando la conexión, esperá…");
+  try {
+    const r = await fetch(ALTA, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code, waba_id: sesion.waba_id, phone_number_id: sesion.phone_number_id, business_id: sesion.business_id, evento: sesion.evento }) });
+    const j = await r.json();
+    mostrar((j.ok ? "Listo, quedó conectado. Avisale a Claude.\n\n" : "Hubo un problema. Mandale una captura de esto a Claude.\n\n") + JSON.stringify(j, null, 2), j.ok ? "ok" : "mal");
+  } catch (e) {
+    mostrar("No se pudo avisar al bot: " + e + "\nMandale una captura a Claude.", "mal");
+  }
+}
+
+window.fbAsyncInit = function () {
+  FB.init({ appId: "1788056695444320", autoLogAppEvents: true, xfbml: true, version: "v23.0" });
+  btn.disabled = false; btn.textContent = "Conectar con Facebook";
+};
+
+btn.onclick = () => {
+  sesion = {};
+  mostrar("Seguí los pasos en la ventana de Meta…");
+  FB.login((resp) => {
+    if (resp.authResponse && resp.authResponse.code) enviar(resp.authResponse.code);
+    else mostrar("No se completó el registro (se cerró la ventana o se canceló).", "mal");
+  }, {
+    config_id: "1912699806528543",
+    response_type: "code",
+    override_default_response_type: true,
+    extras: { setup: {}, featureType: "whatsapp_business_app_onboarding", sessionInfoVersion: "3" },
+  });
+};
+</script>
+<script async defer crossorigin="anonymous" src="https://connect.facebook.net/es_LA/sdk.js"></script>
+</body>
+</html>
